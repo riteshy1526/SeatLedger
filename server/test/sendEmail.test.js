@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const axios = require('axios');
+const nodemailer = require('nodemailer');
 const {
   getEmailDeliveryConfiguration,
   sendEmail,
@@ -50,6 +51,65 @@ test('sends email through the Resend HTTPS API when selected', async () => {
     });
   } finally {
     axios.post = originalPost;
+    for (const [key, value] of previousEnvironment) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test('uses the configured Gmail SMTP host and port', async () => {
+  const environmentKeys = [
+    'EMAIL_PROVIDER',
+    'SMTP_HOST',
+    'SMTP_PORT',
+    'SMTP_SECURE',
+    'SMTP_USER',
+    'SMTP_PASS',
+    'SMTP_FROM',
+    'NODE_ENV',
+  ];
+  const previousEnvironment = new Map(environmentKeys.map((key) => [key, process.env[key]]));
+  const originalCreateTransport = nodemailer.createTransport;
+  let transportConfig;
+  let sentMessage;
+
+  Object.assign(process.env, {
+    EMAIL_PROVIDER: 'SMTP',
+    SMTP_HOST: 'smtp.gmail.com',
+    SMTP_PORT: '587',
+    SMTP_SECURE: 'false',
+    SMTP_USER: 'sender@gmail.com',
+    SMTP_PASS: 'gmail-app-password',
+    SMTP_FROM: 'SeatLedger <sender@gmail.com>',
+    NODE_ENV: 'production',
+  });
+  nodemailer.createTransport = (config) => {
+    transportConfig = config;
+    return {
+      sendMail: async (message) => {
+        sentMessage = message;
+        return { messageId: 'smtp_test_id' };
+      },
+    };
+  };
+
+  try {
+    const result = await sendEmail({
+      to: 'student@example.test',
+      subject: 'Fee reminder',
+      html: '<p>Reminder</p>',
+      text: 'Reminder',
+    });
+
+    assert.equal(transportConfig.host, 'smtp.gmail.com');
+    assert.equal(transportConfig.port, 587);
+    assert.equal(transportConfig.secure, false);
+    assert.equal(transportConfig.auth.user, 'sender@gmail.com');
+    assert.equal(sentMessage.to, 'student@example.test');
+    assert.equal(result.id, 'smtp_test_id');
+  } finally {
+    nodemailer.createTransport = originalCreateTransport;
     for (const [key, value] of previousEnvironment) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;

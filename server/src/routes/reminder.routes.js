@@ -171,9 +171,13 @@ router.post('/send-bulk-due', requireRoles('admin', 'staff'), async (req, res) =
       queuedCount++;
     }
 
+    const message = queuedCount > 0
+      ? `Enqueued ${queuedCount} ${channel} reminders for ${targetMonth}/${targetYear}`
+      : `No eligible unpaid fees with a registered ${channel === 'EMAIL' ? 'email address' : 'phone number'} found for ${targetMonth}/${targetYear}`;
+
     return res.json({
       success: true,
-      message: `Enqueued ${queuedCount} ${channel} reminders for ${targetMonth}/${targetYear}`,
+      message,
       queuedCount,
     });
   } catch (err) {

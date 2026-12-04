@@ -37,30 +37,20 @@ function getTransporter() {
   if (!transporter) {
     const port = Number(process.env.SMTP_PORT || 587);
     const cleanPass = String(process.env.SMTP_PASS || '').replace(/\s+/g, '').replace(/["']/g, '');
-    const isGmail =
-      (process.env.SMTP_HOST || '').toLowerCase().includes('gmail') ||
-      (process.env.SMTP_USER || '').toLowerCase().includes('@gmail.com');
-
-    const config = isGmail
-      ? {
-          service: 'gmail',
-          auth: {
-            user: process.env.SMTP_USER.trim(),
-            pass: cleanPass,
-          },
-        }
-      : {
-          host: process.env.SMTP_HOST.trim(),
-          port,
-          secure: process.env.SMTP_SECURE === 'true' || port === 465,
-          auth: {
-            user: process.env.SMTP_USER.trim(),
-            pass: cleanPass,
-          },
+    const config = {
+      host: process.env.SMTP_HOST.trim(),
+      port,
+      secure: process.env.SMTP_SECURE === 'true' || port === 465,
+      auth: {
+        user: process.env.SMTP_USER.trim(),
+        pass: cleanPass,
+      },
+      ...(!process.env.SMTP_HOST.toLowerCase().includes('gmail') && {
           tls: {
             rejectUnauthorized: false,
           },
-        };
+      }),
+    };
 
     transporter = nodemailer.createTransport(config);
   }
