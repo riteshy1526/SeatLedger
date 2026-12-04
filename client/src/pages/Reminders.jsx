@@ -15,7 +15,7 @@ export default function Reminders() {
   const [logs, setLogs] = useState([]);
   const [systemStatus, setSystemStatus] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [channel, setChannel] = useState('WHATSAPP');
+  const [channel, setChannel] = useState('EMAIL');
   const [sendingBulk, setSendingBulk] = useState(false);
   const [resultMsg, setResultMsg] = useState('');
   const [resultError, setResultError] = useState(false);
@@ -108,9 +108,7 @@ export default function Reminders() {
       {systemStatus && (
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex items-start gap-3">
-            {systemStatus.emailConfigured
-              && systemStatus.whatsAppConfigured
-              && systemStatus.appBaseUrlConfigured ? (
+            {systemStatus.emailConfigured ? (
                 <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
               ) : (
                 <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
@@ -121,24 +119,36 @@ export default function Reminders() {
               </p>
               <p className="mt-1 text-xs text-slate-600">
                 Scheduler: {systemStatus.schedulerMode}. Email: {systemStatus.schedule.emailEnabled
-                  ? (systemStatus.emailConfigured ? 'ready' : 'provider not configured')
+                  ? (systemStatus.emailConfigured ? `configured via ${systemStatus.emailProvider}` : 'provider not configured')
                   : 'disabled for this library'}. WhatsApp: {systemStatus.schedule.whatsAppEnabled
-                  ? (systemStatus.whatsAppConfigured ? 'ready' : 'Meta template/provider not configured')
+                  ? (systemStatus.whatsAppConfigured ? 'configured' : 'Meta template/provider not configured')
                   : 'disabled for this library'}. Public app URL: {systemStatus.appBaseUrlConfigured ? 'configured' : 'not configured'}.
               </p>
               {systemStatus.schedulerMode === 'In-process fallback' && (
-                <p className="mt-1 text-xs text-amber-700">
-                  Redis is unavailable; the schedule runs only while this backend process is running. Configure Redis for durable scheduling.
+                <p className="mt-1 text-xs text-emerald-700">
+                  Redis is optional; the in-process daily scheduler is active while the backend is running.
+                </p>
+              )}
+              {systemStatus.schedule.emailEnabled && !systemStatus.emailConfigured && (
+                <p className="mt-1 text-xs font-medium text-amber-800">
+                  Email needs these backend environment settings: {systemStatus.emailMissingConfiguration.join(', ') || 'check email provider configuration'}.
                 </p>
               )}
               {systemStatus.schedule.whatsAppEnabled && !systemStatus.whatsAppConfigured && (
                 <p className="mt-1 text-xs font-medium text-amber-800">
-                  WhatsApp needs these server/.env settings: {systemStatus.whatsAppMissingConfiguration.join(', ') || 'check Meta WhatsApp configuration'}. Restart the backend after adding them.
+                  WhatsApp needs these backend environment settings: {systemStatus.whatsAppMissingConfiguration.join(', ') || 'check Meta WhatsApp configuration'}.
                 </p>
               )}
+              {systemStatus.schedule.whatsAppEnabled
+                && systemStatus.whatsAppConfigured
+                && !systemStatus.appBaseUrlConfigured && (
+                  <p className="mt-1 text-xs text-amber-800">
+                    WhatsApp reminders also need APP_BASE_URL to include the payment-link template parameter.
+                  </p>
+                )}
               {!systemStatus.appBaseUrlConfigured && (
                 <p className="mt-1 text-xs text-amber-800">
-                  Set APP_BASE_URL to the public frontend URL to enable automatic reminders with working payment links.
+                  Reminders can send without a payment link. Set APP_BASE_URL to the public frontend URL to include working payment links.
                 </p>
               )}
             </div>
@@ -167,16 +177,6 @@ export default function Reminders() {
             <div className="flex items-center bg-black/20 rounded-lg p-1">
               <button
                 type="button"
-                onClick={() => setChannel('WHATSAPP')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-bold transition-all ${
-                  channel === 'WHATSAPP' ? 'bg-emerald-500 text-white shadow' : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                <MessageSquare className="w-3.5 h-3.5" />
-                WhatsApp
-              </button>
-              <button
-                type="button"
                 onClick={() => setChannel('EMAIL')}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-bold transition-all ${
                   channel === 'EMAIL' ? 'bg-indigo-500 text-white shadow' : 'text-slate-300 hover:text-white'
@@ -184,6 +184,16 @@ export default function Reminders() {
               >
                 <Mail className="w-3.5 h-3.5" />
                 Email
+              </button>
+              <button
+                type="button"
+                onClick={() => setChannel('WHATSAPP')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-bold transition-all ${
+                  channel === 'WHATSAPP' ? 'bg-emerald-500 text-white shadow' : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                WhatsApp
               </button>
             </div>
 

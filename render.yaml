@@ -1,4 +1,10 @@
 services:
+  - type: keyvalue
+    name: seatledger-redis
+    plan: free
+    ipAllowList: []
+    maxmemoryPolicy: noeviction
+
   - type: web
     name: seatledger-api-s3bo
     runtime: node
@@ -13,17 +19,28 @@ services:
         sync: false
       - key: JWT_SECRET
         generateValue: true
-      - key: SMTP_HOST
+      - key: EMAIL_PROVIDER
+        value: RESEND
+      - key: RESEND_API_KEY
         sync: false
-      - key: SMTP_PORT
+      - key: RESEND_FROM
         sync: false
-      - key: SMTP_SECURE
+      - key: APP_BASE_URL
         sync: false
-      - key: SMTP_USER
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: seatledger-redis
+          property: connectionString
+      - key: META_WHATSAPP_ACCESS_TOKEN
         sync: false
-      - key: SMTP_PASS
+      - key: META_WHATSAPP_PHONE_NUMBER_ID
         sync: false
-      - key: SMTP_FROM
+      - key: META_WHATSAPP_TEMPLATE_NAME
+        sync: false
+      - key: META_WHATSAPP_TEMPLATE_LANGUAGE
+        value: en
+      - key: META_GRAPH_API_VERSION
         sync: false
       - key: CORS_ORIGINS
         sync: false

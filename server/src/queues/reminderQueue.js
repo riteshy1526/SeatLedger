@@ -5,6 +5,8 @@ const ReminderLog = require('../models/ReminderLog');
 const FeePayment = require('../models/FeePayment');
 const Library = require('../models/Library');
 const { ensureMonthlyFeeRecords } = require('../utils/monthlyFeeProvisioning');
+const { getReminderPaymentLink, getPublicBaseUrl } = require('../utils/reminderLinks');
+const { getRedisClientConfig } = require('../utils/redisConnection');
 const {
   REMINDER_TIME_ZONE,
   getDelayUntilNextReminderScan,
@@ -12,9 +14,8 @@ const {
   isReminderDueToday,
 } = require('../utils/reminderSchedule');
 
-const REDIS_HOST = process.env.REDIS_HOST || '127.0.0.1';
-const REDIS_PORT = parseInt(process.env.REDIS_PORT || '6379', 10);
 const REMINDER_SCHEDULE = '0 9 * * *';
+const redisClientConfig = getRedisClientConfig();
 
 let redisClient = null;
 let reminderQueue = null;
@@ -23,19 +24,6 @@ let isRedisAvailable = false;
 let schedulerMode = 'Starting';
 let inProcessScanTimer = null;
 let dailyScheduleRegistered = false;
-
-function getPublicBaseUrl() {
-  const configuredUrl = process.env.APP_BASE_URL;
-  if (!configuredUrl) return null;
-
-  try {
-    const url = new URL(configuredUrl);
-    if (!['http:', 'https:'].includes(url.protocol)) return null;
-    return url.toString().replace(/\/+$/, '');
-  } catch {
-    return null;
-  }
-}
 
 function getReminderSystemStatus() {
   return {
@@ -90,8 +78,7 @@ function getDaysBeforeDue(library) {
 async function scanAutomaticDueReminders(now = new Date()) {
   const publicBaseUrl = getPublicBaseUrl();
   if (!publicBaseUrl) {
-    console.warn('[Reminder Scheduler] Set APP_BASE_URL to enable automatic payment reminders.');
-    return { queuedCount: 0, skipped: 'APP_BASE_URL is not configured' };
+    console.warn('[Reminder Scheduler] APP_BASE_URL is not configured; reminders will be sent without payment links.');
   }
 
   const { emailConfigured, whatsAppConfigured } = getReminderDeliveryConfiguration();
@@ -104,7 +91,9 @@ async function scanAutomaticDueReminders(now = new Date()) {
     const settings = library.settings || {};
     const channels = [];
     if (settings.enableEmailReminder !== false && emailConfigured) channels.push('EMAIL');
-    if (settings.enableWhatsappReminder !== false && whatsAppConfigured) channels.push('WHATSAPP');
+    if (settings.enableWhatsappReminder !== false && whatsAppConfigured && publicBaseUrl) {
+      channels.push('WHATSAPP');
+    }
     if (channels.length === 0) continue;
 
     await ensureMonthlyFeeRecords(library._id, library, month, year);
@@ -158,7 +147,7 @@ async function scanAutomaticDueReminders(now = new Date()) {
             amount: fee.balance,
             dueDate: formatDueDate(fee.dueDate),
             libraryName: library.name || 'SeatLedger Library',
-            paymentLink: `${publicBaseUrl}/pay/${fee._id}`,
+            paymentLink: getReminderPaymentLink(publicBaseUrl, fee._id),
             automationKey,
             jobId,
           });
@@ -264,7 +253,11 @@ const processReminderJob = async (jobData) => {
     console.warn('[ReminderLog] DB write failed:', dbErr.message);
   }
 
-  return { success: status === 'Sent', status, recipient: contact };
+  if (status === 'Failed') {
+    throw new Error(errorMessage);
+  }
+
+  return { success: status === 'Sent' || status === 'Simulated', status, recipient: contact };
 };
 
 async function registerDailyReminderSchedule() {
@@ -339,35 +332,47 @@ const addReminderJob = async (jobData) => {
 
   const jobId = jobData.jobId || `async_${Date.now()}`;
   setImmediate(async () => {
-    await processReminderJob({ ...jobData, jobId });
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      try {
+        await processReminderJob({ ...jobData, jobId });
+        break;
+      } catch (error) {
+        if (attempt === 3) {
+          console.error(`[Reminder Retry] Direct delivery exhausted for ${jobData.channel}:`, error.message);
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** (attempt - 1)));
+      }
+    }
   });
 
   return { queued: true, type: 'DirectAsyncFallback', jobId };
 };
 
 try {
-  redisClient = new Redis({
-    host: REDIS_HOST,
-    port: REDIS_PORT,
-    maxRetriesPerRequest: null,
-    connectTimeout: 2000,
-    retryStrategy: (times) => (times > 2 ? null : 1000),
-  });
-
-  redisClient.on('connect', () => {
-    console.log(`[BullMQ] Redis connected on ${REDIS_HOST}:${REDIS_PORT}`);
-    isRedisAvailable = true;
-    initBullMQ();
-  });
-
-  redisClient.on('error', (err) => {
-    if (isRedisAvailable) {
-      console.warn('[BullMQ] Redis connection lost:', err.message);
-    }
-    isRedisAvailable = false;
-    schedulerMode = 'In-process fallback';
+  if (!redisClientConfig.configured) {
+    console.warn('[Reminder Scheduler] Redis is not configured; using the active in-process scheduler.');
     startInProcessScheduler();
-  });
+  } else {
+    redisClient = redisClientConfig.url
+      ? new Redis(redisClientConfig.url, redisClientConfig.options)
+      : new Redis(redisClientConfig.options);
+
+    redisClient.on('connect', () => {
+      console.log(`[BullMQ] Redis connected (${redisClientConfig.label}).`);
+      isRedisAvailable = true;
+      initBullMQ();
+    });
+
+    redisClient.on('error', (err) => {
+      if (isRedisAvailable) {
+        console.warn('[BullMQ] Redis connection lost:', err.message);
+      }
+      isRedisAvailable = false;
+      schedulerMode = 'In-process fallback';
+      startInProcessScheduler();
+    });
+  }
 } catch (error) {
   console.warn('[BullMQ] Redis client init failed:', error.message);
   startInProcessScheduler();

@@ -75,7 +75,7 @@ const librarySchema = new mongoose.Schema(
     settings: {
       currency: { type: String, default: 'INR' },
       reminderDaysBeforeDue: { type: Number, default: 3 },
-      enableWhatsappReminder: { type: Boolean, default: true },
+      enableWhatsappReminder: { type: Boolean, default: false },
       enableEmailReminder: { type: Boolean, default: true },
       dueDayOfMonth: { type: Number, default: 5 },
     },

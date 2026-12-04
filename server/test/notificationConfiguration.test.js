@@ -33,6 +33,26 @@ test('reports missing Meta settings and prevents an unconfigured WhatsApp send',
   }
 });
 
+test('reports Resend as the configured reminder email provider', () => {
+  const keys = ['EMAIL_PROVIDER', 'RESEND_API_KEY', 'RESEND_FROM'];
+  const previousValues = new Map(keys.map((name) => [name, process.env[name]]));
+  try {
+    process.env.EMAIL_PROVIDER = 'RESEND';
+    process.env.RESEND_API_KEY = 're_test_key';
+    process.env.RESEND_FROM = 'SeatLedger <notify@example.test>';
+
+    const configuration = getReminderDeliveryConfiguration();
+    assert.equal(configuration.emailProvider, 'RESEND');
+    assert.equal(configuration.emailConfigured, true);
+    assert.deepEqual(configuration.emailMissingConfiguration, []);
+  } finally {
+    for (const [name, value] of previousValues) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+});
+
 test('rejects a Graph API version that would produce a malformed endpoint path', () => {
   const settings = {
     META_WHATSAPP_ACCESS_TOKEN: 'test-token',

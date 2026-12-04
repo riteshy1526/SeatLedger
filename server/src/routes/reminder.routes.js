@@ -4,6 +4,10 @@ const Student = require('../models/Student');
 const Library = require('../models/Library');
 const ReminderLog = require('../models/ReminderLog');
 const {
+  getPublicBaseUrl,
+  getReminderPaymentLink,
+} = require('../utils/reminderLinks');
+const {
   addReminderJob,
   getReminderSystemStatus,
 } = require('../queues/reminderQueue');
@@ -16,8 +20,7 @@ router.use(authenticate, tenantContext);
 const REMINDER_CHANNELS = ['EMAIL', 'WHATSAPP'];
 
 function getPaymentLink(feeId) {
-  const baseUrl = (process.env.APP_BASE_URL || 'http://localhost:5173').replace(/\/+$/, '');
-  return `${baseUrl}/pay/${feeId}`;
+  return getReminderPaymentLink(process.env.APP_BASE_URL, feeId);
 }
 
 function getChannelSetupError(channel) {
@@ -28,7 +31,14 @@ function getChannelSetupError(channel) {
     ? status.whatsAppMissingConfiguration
     : status.emailMissingConfiguration;
 
-  if (configured) return null;
+  if (configured && (!isWhatsApp || getPublicBaseUrl())) return null;
+  if (configured && isWhatsApp && !getPublicBaseUrl()) {
+    return {
+      success: false,
+      message: 'APP_BASE_URL is required for WhatsApp reminders with payment links.',
+      missingConfiguration: ['APP_BASE_URL'],
+    };
+  }
   return {
     success: false,
     message: `${channel} provider is not configured. Add the required variables to server/.env and restart the backend.`,

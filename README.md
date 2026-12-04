@@ -115,7 +115,7 @@ SMTP_PASS=your-16-character-app-password
 SMTP_FROM="SeatLedger <your-address@gmail.com>"
 ```
 
-Restart the backend after editing the environment file. For local email-OTP testing without SMTP, set `AUTH_OTP_LOG=true` in `server/.env` and read the code from the backend terminal. Route-account OTPs can also show a development code locally when MSG91 is not configured. Do not enable development OTP logging in production; production email and SMS OTP requests fail unless SMTP and MSG91 are configured, respectively.
+Restart the backend after editing the environment file. For local email-OTP testing without SMTP, set `AUTH_OTP_LOG=true` in `server/.env` and read the code from the backend terminal. Route-account OTPs can also show a development code locally when MSG91 is not configured. Do not enable development OTP logging in production; production email requires the configured email provider (Render uses Resend), and production SMS requires MSG91.
 
 ### Automatic fee reminders
 
@@ -125,7 +125,9 @@ The backend scans daily at 09:00 Asia/Kolkata and queues one reminder per unpaid
 APP_BASE_URL=https://your-public-frontend-domain
 ```
 
-Email reminders require the SMTP settings above. WhatsApp reminders use Meta WhatsApp Cloud API and require a Meta-approved message template:
+For local email, configure SMTP in `server/.env` as above. [Render Free blocks outbound SMTP on ports 25, 465, and 587](https://render.com/docs/free#other-limitations), so production uses the Resend HTTPS API instead. Create a Resend API key and verify the sender domain used by `RESEND_FROM` before sending. Set `APP_BASE_URL` to the public frontend URL to include payment links; automatic reminders still send without a link if this URL is unset. Create a persistent Redis service in the same region and set its private connection URL as `REDIS_URL` on the API service for durable BullMQ scheduling. Free Render Key Value is in-memory and loses data on restart. Without Redis, the in-process scheduler only runs while the API process is alive. Render Free web services also spin down when idle, so reliable 09:00 delivery requires an always-on worker/service. The automatic scan runs at 09:00 Asia/Kolkata; use the Reminders page's email dispatch to send an immediate batch after configuration.
+
+WhatsApp reminders use Meta WhatsApp Cloud API and require a Meta-approved message template:
 
 ```env
 META_WHATSAPP_ACCESS_TOKEN=your_meta_access_token
@@ -135,7 +137,7 @@ META_WHATSAPP_TEMPLATE_LANGUAGE=en
 META_GRAPH_API_VERSION=your_supported_graph_api_version
 ```
 
-The approved template must have five body parameters, in this order: student name, library name, pending amount, due date, and payment URL. Keep provider credentials only in `server/.env`; never put them in the frontend or share them in chat. Redis enables durable BullMQ scheduling. If Redis is unavailable, the backend uses an in-process daily timer, which cannot run while the backend is stopped; the Reminders page shows the current scheduler and delivery-provider readiness.
+The approved template must have five body parameters, in this order: student name, library name, pending amount, due date, and payment URL. Set the matching Meta variables from `render.yaml` in the Render Dashboard; `META_WHATSAPP_PHONE_NUMBER_ID` is the provider's numeric ID, not the public phone number. Keep provider credentials only in backend environment settings; never put them in the frontend or share them in chat. The Reminders page shows scheduler and provider configuration status.
 
 For Meta error `131030` ("Recipient phone number not in allowed list"), add and verify the recipient's full phone number, including country code, under **Meta Developers → WhatsApp → API Setup** for the test sender. Test senders can message only allowlisted recipients. For live delivery, complete Meta's production setup and message only recipients who have opted in.
 
@@ -176,7 +178,7 @@ These demo accounts are for local development only. Production startup does not 
 
 The React client is deployed on Netlify and the Node API on Render. Connect this repository to Netlify and use the included `netlify.toml` to get its site origin. The Netlify config proxies `/api/*` requests to the Render API, so the client does not need a `VITE_API_URL` variable. Enable automatic deploys from your production branch in Netlify. When creating the Render API service from `render.yaml`, set `CORS_ORIGINS` to the Netlify site origin; Render deploys each new commit automatically.
 
-In Render, set `MONGODB_URI` to a persistent MongoDB deployment URI and `CORS_ORIGINS` to the exact Netlify site origin (without a trailing slash, e.g. `https://your-site.netlify.app`). Render generates `JWT_SECRET` for the API. Set the `SMTP_*` variables declared in `render.yaml` in the Render Dashboard for email verification and password-reset OTPs; local `server/.env` values are not uploaded automatically. Add other integrations such as Razorpay, MSG91, and Meta WhatsApp as Render environment variables; never commit `.env` files or put server secrets in Netlify.
+In Render, set `MONGODB_URI` to a persistent MongoDB deployment URI and `CORS_ORIGINS` to the exact Netlify site origin (without a trailing slash, e.g. `https://your-site.netlify.app`). Render generates `JWT_SECRET` for the API. The Render blueprint uses `EMAIL_PROVIDER=RESEND`; set `RESEND_API_KEY` and `RESEND_FROM` in the Render Dashboard for verification, password-reset, and reminder emails. Local `server/.env` values are not uploaded automatically. For automatic reminders, set `APP_BASE_URL` to the public frontend origin and `REDIS_URL` to a private Redis connection URL from a persistent Redis instance in the same region. Add the declared Meta WhatsApp variables only after creating an approved WhatsApp template. Never commit `.env` files or put server secrets in Netlify.
 
 The API requires MongoDB to be reachable in production and will not start against an in-memory database. Demo accounts are seeded only outside production. Configure and verify the production database, payment provider webhooks, email/SMS delivery, and Copilot CLI authentication separately before enabling those features. The AI prediction route falls back to its built-in heuristic if the optional FastAPI service is not deployed.
 

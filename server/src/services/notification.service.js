@@ -1,5 +1,8 @@
 const axios = require('axios');
-const { sendEmail: sendConfiguredEmail } = require('../utils/sendEmail');
+const {
+  getEmailDeliveryConfiguration,
+  sendEmail: sendConfiguredEmail,
+} = require('../utils/sendEmail');
 const { normalizePhone } = require('../utils/phone');
 
 function isConfiguredValue(value) {
@@ -8,14 +11,13 @@ function isConfiguredValue(value) {
 }
 
 function getReminderDeliveryConfiguration() {
-  const emailRequirements = ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS'];
   const whatsAppRequirements = [
     'META_WHATSAPP_ACCESS_TOKEN',
     'META_WHATSAPP_PHONE_NUMBER_ID',
     'META_WHATSAPP_TEMPLATE_NAME',
     'META_GRAPH_API_VERSION',
   ];
-  const emailMissingConfiguration = emailRequirements.filter((name) => !isConfiguredValue(process.env[name]));
+  const emailConfiguration = getEmailDeliveryConfiguration();
   const whatsAppMissingConfiguration = whatsAppRequirements.filter((name) => !isConfiguredValue(process.env[name]));
   if (!/^\d+$/.test(String(process.env.META_WHATSAPP_PHONE_NUMBER_ID || '').trim())) {
     whatsAppMissingConfiguration.push('META_WHATSAPP_PHONE_NUMBER_ID');
@@ -25,8 +27,9 @@ function getReminderDeliveryConfiguration() {
   }
 
   return {
-    emailConfigured: emailMissingConfiguration.length === 0,
-    emailMissingConfiguration,
+    emailConfigured: emailConfiguration.configured,
+    emailProvider: emailConfiguration.provider,
+    emailMissingConfiguration: emailConfiguration.missingConfiguration,
     whatsAppConfigured: whatsAppMissingConfiguration.length === 0,
     whatsAppMissingConfiguration: [...new Set(whatsAppMissingConfiguration)],
   };
@@ -58,6 +61,9 @@ const sendWhatsApp = async ({ phone, studentName, libraryName, amount, dueDate, 
   const { whatsAppConfigured, whatsAppMissingConfiguration } = getReminderDeliveryConfiguration();
   if (!whatsAppConfigured) {
     throw new Error(`Missing WhatsApp configuration: ${whatsAppMissingConfiguration.join(', ')}.`);
+  }
+  if (!paymentLink) {
+    throw new Error('APP_BASE_URL is required to include the payment link in WhatsApp reminders.');
   }
   const formattedPhone = normalizePhone(phone);
   if (!formattedPhone) {
