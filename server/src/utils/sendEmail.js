@@ -41,6 +41,9 @@ function getTransporter() {
       host: process.env.SMTP_HOST.trim(),
       port,
       secure: process.env.SMTP_SECURE === 'true' || port === 465,
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 30000,
       auth: {
         user: process.env.SMTP_USER.trim(),
         pass: cleanPass,
@@ -80,7 +83,7 @@ async function sendWithResend({ to, subject, html, text }) {
 
     return { success: true, id: response.data?.id, channel: 'EMAIL', simulated: false };
   } catch (error) {
-    const message = error.code === 'ECONNABORTED'
+    const message = ['ECONNABORTED', 'ETIMEDOUT'].includes(error.code)
       ? 'Resend request timed out'
       : error.response?.data?.message || error.message;
     console.error('[Resend Email Error]:', message);
@@ -99,7 +102,7 @@ async function sendEmail({ to, subject, html, text }) {
 
   const mailTransporter = getTransporter();
   if (!mailTransporter) {
-    if (process.env.NODE_ENV === 'production' && process.env.AUTH_OTP_LOG !== 'true') {
+    if (process.env.NODE_ENV === 'production') {
       throw new Error(`Email provider is not configured. Missing: ${emailConfiguration.missingConfiguration.join(', ')}.`);
     }
     return { success: true, id: `email_mock_${Date.now()}`, channel: 'EMAIL', simulated: true };
@@ -115,8 +118,14 @@ async function sendEmail({ to, subject, html, text }) {
     });
     return { success: true, id: info.messageId, channel: 'EMAIL', simulated: false };
   } catch (mailError) {
-    console.error('[SMTP Mail Error]:', mailError.message);
-    if (process.env.AUTH_OTP_LOG === 'true' || process.env.NODE_ENV !== 'production') {
+    const timedOut = ['ETIMEDOUT', 'ECONNABORTED'].includes(mailError.code)
+      || /timed?\s*out|timeout/i.test(mailError.message);
+    const message = timedOut
+      ? 'SMTP connection timed out. Check the SMTP host, port, and network access.'
+      : mailError.message;
+    console.error('[SMTP Mail Error]:', message);
+    transporter = null;
+    if (process.env.NODE_ENV !== 'production') {
       console.warn(`[SMTP Fallback] Mail send failed (${mailError.message}). Using dev OTP mode.`);
       return {
         success: true,
@@ -126,7 +135,7 @@ async function sendEmail({ to, subject, html, text }) {
         warning: mailError.message,
       };
     }
-    throw mailError;
+    throw new Error(`SMTP could not send email: ${message}`, { cause: mailError });
   }
 }
 

@@ -78,14 +78,11 @@ async function sendOtp({ user, email: directEmail, phone: directPhone, purpose, 
       });
 
     if (result.simulated) {
-      if (
-        process.env.NODE_ENV === 'production'
-        && (process.env.AUTH_OTP_LOG !== 'true' || purpose === 'verify_route_account')
-      ) {
+      if (process.env.NODE_ENV === 'production') {
         throw new Error(
           purpose === 'verify_route_account'
             ? 'Verification SMS was not sent. Configure MSG91 before connecting a Razorpay account.'
-            : 'Authentication email was not sent. Configure SMTP, or set AUTH_OTP_LOG=true only for local development.'
+            : 'Authentication email was not sent. Configure SMTP or Resend and verify the provider connection.'
         );
       }
       const destination = purpose === 'verify_route_account' ? maskPhone(phone) : email;
